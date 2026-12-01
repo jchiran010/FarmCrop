@@ -667,7 +667,8 @@
             this.water -= draw;
             this.waterUsedByCrops += draw;
 
-            const fillRatio = demandRate > 0 ? draw / (demandRate * dt) : 1;
+            const expectedDraw = demandRate * dt;
+            const fillRatio = expectedDraw > 0 ? draw / expectedDraw : 1;
             const targetHydration = Math.min(maxHydration, 100 * fillRatio);
             if (tile.hydration < targetHydration) {
               tile.hydration = Math.min(maxHydration, tile.hydration + 36 * dt);

@@ -125,8 +125,8 @@ No build step, backend, or internet connection is required.
 
 1. Clone or download the repository:
    ```bash
-   git clone https://github.com/<your-username>/farm-tactician.git
-   cd farm-tactician
+   git clone https://github.com/jchiran010/FarmCrop.git
+   cd FarmCrop
    ```
 2. **Option A — Direct Browser Launch:** Open `index.html` directly in any modern browser.
 3. **Option B — Local Static Server (recommended):**
@@ -141,10 +141,10 @@ No build step, backend, or internet connection is required.
 
 ## GitHub Repository Setup & GitHub Pages Deployment
 
-1. Create a new empty repository named **`farm-tactician`** on GitHub.
+1. Repository URL: `https://github.com/jchiran010/FarmCrop.git`
 2. Push your local repository:
    ```bash
-   git remote add origin https://github.com/<your-username>/farm-tactician.git
+   git remote add origin https://github.com/jchiran010/FarmCrop.git
    git branch -M main
    git push -u origin main
    ```
@@ -152,4 +152,4 @@ No build step, backend, or internet connection is required.
    - Open your repository on GitHub and go to **Settings → Pages**.
    - Under **Build and deployment**, set **Source** to **Deploy from a branch**.
    - Select branch **`main`** and folder **`/ (root)`**, then click **Save**.
-   - Your game will be live at `https://<your-username>.github.io/farm-tactician/`.
+   - Your game will be live at `https://jchiran010.github.io/FarmCrop/`.
