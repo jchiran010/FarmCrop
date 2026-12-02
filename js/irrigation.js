@@ -1,5 +1,5 @@
 /**
- * irrigation.js — Graph-based irrigation network solver (0-1 BFS from Water Source).
+ * irrigation.js — Graph-based irrigation network solver (multi-source 0-1 BFS).
  * Determines water connectivity, pipe junction masks, flow distances, and leak pressure drops.
  */
 (function (FT) {
@@ -12,8 +12,9 @@
     { key: 'w', dc: -1, dr: 0 }
   ];
 
-  function solveNetwork(tiles, cols, rows, source, tankWater) {
-    const hasWater = tankWater > 0.01;
+  function solveNetwork(tiles, cols, rows, sourcesInput, tankWater, valveOpen = true) {
+    const sources = Array.isArray(sourcesInput) ? sourcesInput : [sourcesInput];
+    const hasWater = tankWater > 0.01 && valveOpen;
 
     // Reset connectivity metadata on all tiles
     for (let r = 0; r < rows; r++) {
@@ -27,7 +28,7 @@
       }
     }
 
-    // Build visual pipe masks for channels and source regardless of tank water
+    // Build visual pipe masks for channels and sources regardless of tank water
     for (let r = 0; r < rows; r++) {
       for (let c = 0; c < cols; c++) {
         const t = tiles[r][c];
@@ -45,13 +46,16 @@
       }
     }
 
-    // 0-1 BFS from water source through channel tiles to minimize leaks along path
-    const srcTile = tiles[source.row][source.col];
-    srcTile.flowDist = 0;
-    srcTile.leaksOnPath = 0;
-    srcTile.connected = hasWater;
-
-    const deque = [{ col: source.col, row: source.row }];
+    // Multi-source 0-1 BFS through channel tiles to minimize leaks along path
+    const deque = [];
+    for (const src of sources) {
+      if (!src || src.row < 0 || src.row >= rows || src.col < 0 || src.col >= cols) continue;
+      const srcTile = tiles[src.row][src.col];
+      srcTile.flowDist = 0;
+      srcTile.leaksOnPath = 0;
+      srcTile.connected = hasWater;
+      deque.push({ col: src.col, row: src.row });
+    }
 
     while (deque.length > 0) {
       const curr = deque.shift();
@@ -86,7 +90,7 @@
       }
     }
 
-    // Propagate water availability to crop plots orthogonally adjacent to source or connected channels
+    // Propagate water availability to crop plots orthogonally adjacent to any source or connected channel
     let connectedChannels = 0;
     let leakingChannels = 0;
     let irrigatedCrops = 0;

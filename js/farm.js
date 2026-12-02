@@ -1,14 +1,14 @@
 /**
- * farm.js — FarmGrid data model, tile state mutations, and crop/channel helpers.
+ * farm.js — FarmGrid data model supporting multi-source layouts, soil types, crop rotation, and channels.
  */
 (function (FT) {
   'use strict';
 
   class FarmGrid {
     constructor() {
-      this.cols = 6;
-      this.rows = 5;
-      this.source = { col: 0, row: 2 };
+      this.cols = 5;
+      this.rows = 4;
+      this.sources = [{ col: 0, row: 1 }];
       this.tiles = [];
       this.networkStats = {
         hasWater: true,
@@ -22,33 +22,47 @@
     init(levelConfig) {
       this.cols = levelConfig.cols;
       this.rows = levelConfig.rows;
-      this.source = { col: levelConfig.source.col, row: levelConfig.source.row };
+      this.sources = (levelConfig.sources || [levelConfig.source || { col: 0, row: 1 }]).map(
+        (s) => ({ col: s.col, row: s.row })
+      );
       this.tiles = [];
 
-      const rockSet = new Set(
-        (levelConfig.rocks || []).map((rk) => `${rk.col},${rk.row}`)
+      const sourceSet = new Set(this.sources.map((s) => `${s.col},${s.row}`));
+      const rockSet = new Set((levelConfig.rocks || []).map((rk) => `${rk.col},${rk.row}`));
+      const soilMap = new Map(
+        (levelConfig.soilZones || []).map((sz) => [`${sz.col},${sz.row}`, sz.soil])
       );
 
       for (let r = 0; r < this.rows; r++) {
         const rowArr = [];
         for (let c = 0; c < this.cols; c++) {
+          const key = `${c},${r}`;
           let type = 'empty';
-          if (c === this.source.col && r === this.source.row) {
-            type = 'source';
-          } else if (rockSet.has(`${c},${r}`)) {
-            type = 'rock';
-          }
-          rowArr.push(this._createTile(c, r, type));
+          if (sourceSet.has(key)) type = 'source';
+          else if (rockSet.has(key)) type = 'rock';
+          const soilType = soilMap.get(key) || 'normal';
+          rowArr.push(this._createTile(c, r, type, soilType, null));
         }
         this.tiles.push(rowArr);
       }
+
+      // Pre-built channels (e.g., damaged pipe networks in Level 14 / 18 / 20)
+      for (const ch of levelConfig.initialChannels || []) {
+        const t = this.getTile(ch.col, ch.row);
+        if (t && t.type === 'empty') {
+          t.type = 'channel';
+          t.leaking = Boolean(ch.leaking);
+        }
+      }
     }
 
-    _createTile(col, row, type) {
+    _createTile(col, row, type, soilType = 'normal', lastCropId = null) {
       return {
         col,
         row,
         type,
+        soilType,
+        lastCropId,
         connected: false,
         flowDist: Infinity,
         leaksOnPath: Infinity,
@@ -64,6 +78,8 @@
         totalAge: 0,
         dryTimer: 0,
         withered: false,
+        rotationFatigue: false,
+        rotationBonus: false,
         animTimer: 0,
         decorSeed: ((col * 73856093) ^ (row * 19349663)) & 255
       };
@@ -83,7 +99,7 @@
       return Boolean(tile && tile.type === 'empty');
     }
 
-    plantCrop(col, row, cropId) {
+    plantCrop(col, row, cropId, hasRotation = false) {
       const tile = this.getTile(col, row);
       if (!tile || tile.type !== 'empty') return false;
 
@@ -96,6 +112,8 @@
       tile.totalAge = 0;
       tile.dryTimer = 0;
       tile.withered = false;
+      tile.rotationFatigue = Boolean(hasRotation && tile.lastCropId === cropId);
+      tile.rotationBonus = Boolean(hasRotation && tile.lastCropId && tile.lastCropId !== cropId);
       tile.animTimer = 0.35;
       tile.leaking = false;
       return true;
@@ -124,7 +142,7 @@
       const removedType = tile.type;
       const wasWithered = tile.withered;
       const cropId = tile.cropId;
-      this.tiles[row][col] = this._createTile(col, row, 'empty');
+      this.tiles[row][col] = this._createTile(col, row, 'empty', tile.soilType, tile.lastCropId);
       return { removedType, wasWithered, cropId };
     }
 
@@ -136,9 +154,11 @@
       const result = {
         cropId: tile.cropId,
         optimalRatio: tile.totalAge > 0 ? tile.optimalTime / tile.totalAge : 1,
-        hydration: tile.hydration
+        hydration: tile.hydration,
+        rotationFatigue: tile.rotationFatigue,
+        rotationBonus: tile.rotationBonus
       };
-      this.tiles[row][col] = this._createTile(col, row, 'empty');
+      this.tiles[row][col] = this._createTile(col, row, 'empty', tile.soilType, tile.cropId);
       return result;
     }
 
@@ -187,13 +207,14 @@
       return pick;
     }
 
-    recalculateNetwork(tankWater) {
+    recalculateNetwork(tankWater, valveOpen = true) {
       this.networkStats = FT.Irrigation.solveNetwork(
         this.tiles,
         this.cols,
         this.rows,
-        this.source,
-        tankWater
+        this.sources,
+        tankWater,
+        valveOpen
       );
       return this.networkStats;
     }
@@ -206,9 +227,8 @@
         for (let c = 0; c < this.cols; c++) {
           const t = this.tiles[r][c];
           if (t.type === 'crop') {
-            if (t.withered) {
-              withered++;
-            } else {
+            if (t.withered) withered++;
+            else {
               planted++;
               if (t.progress >= 1) mature++;
             }

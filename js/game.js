@@ -1,10 +1,11 @@
 /**
- * game.js — Core game state machine, simulation loop, resource & scoring logic, and persistence.
+ * game.js — 20-level state machine, simulation loop, star ratings, objectives & persistence.
  */
 (function (FT) {
   'use strict';
 
-  const STORAGE_KEY = 'farm_tactician_save_v1';
+  const STORAGE_KEY_V2 = 'farm_tactician_save_v2';
+  const STORAGE_KEY_V1 = 'farm_tactician_save_v1';
 
   const STATES = {
     MAIN_MENU: 'MAIN_MENU',
@@ -15,7 +16,6 @@
     PLAYING: 'PLAYING',
     PAUSED: 'PAUSED',
     LEVEL_COMPLETE: 'LEVEL_COMPLETE',
-    LEVEL_2_UNLOCKED: 'LEVEL_2_UNLOCKED',
     GAME_OVER: 'GAME_OVER',
     VICTORY: 'VICTORY',
     RESTART: 'RESTART'
@@ -34,20 +34,23 @@
       this.maxWater = 0;
       this.refillWaterAdded = 0;
       this.coins = 0;
-      this.score = 0; // Live score (crop harvests - penalties)
+      this.score = 0;
       this.cropPointsEarned = 0;
       this.penaltyPoints = 0;
       this.harvestedCount = 0;
+      this.harvestedByCrop = {};
       this.failedCrops = 0;
+      this.repairsCount = 0;
       this.timeRemaining = 120;
       this.elapsed = 0;
+      this.tankValveOpen = true;
 
       // Water accounting
       this.waterUsedByCrops = 0;
       this.waterUsedByChannels = 0;
       this.waterWastedByLeaks = 0;
 
-      // Upgrades (Level 2)
+      // Upgrades
       this.upgrades = {
         efficiency: 0,
         fertilizer: 0,
@@ -55,13 +58,14 @@
         refill: 0
       };
 
-      // Hazards
-      this.heatwaveState = 'normal'; // 'normal' | 'warning' | 'active'
-      this.leakCooldown = 18;
+      // Weather & Hazards
+      this.weatherState = 'normal'; // 'normal' | 'sunny' | 'rain_warning' | 'rain' | 'heatwave_warning' | 'heatwave'
+      this.heatwaveState = 'normal'; // legacy alias ('normal' | 'warning' | 'active')
+      this.leakCooldown = Infinity;
       this.lowWaterWarned = false;
 
       // Selection & interaction
-      this.selectedTool = 'wheat'; // cropId | 'channel' | 'harvest' | 'remove' | 'repair'
+      this.selectedTool = 'wheat';
       this.hoverTile = null;
 
       // Tutorial (Level 1)
@@ -77,7 +81,7 @@
       this.countdownTimer = 0;
       this.lastCountdownNum = 4;
 
-      // Visual effects (particles + floating text + screen shake/flash)
+      // Visual effects
       this.particles = [];
       this.floatingTexts = [];
       this.ambientTime = 0;
@@ -90,7 +94,6 @@
       this.saveData = this._loadSave();
       this.sound.setMuted(this.saveData.soundMuted);
 
-      // Callback hooks for UI updates
       this.onStateChange = null;
       this.onHudSync = null;
       this.onAlert = null;
@@ -98,37 +101,93 @@
 
     _defaultSave() {
       return {
+        highestUnlockedLevel: 1,
+        completedLevels: {},
+        bestScorePerLevel: {},
+        bestStarsPerLevel: {},
+        bestEfficiencyPerLevel: {},
+        totalStars: 0,
         highScore: 0,
         bestHarvest: 0,
         bestEfficiency: 0,
-        level2Unlocked: false,
-        soundMuted: false
+        soundMuted: false,
+        settings: { showTooltips: true }
       };
     }
 
     _loadSave() {
       try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return this._defaultSave();
-        const parsed = JSON.parse(raw);
-        return {
-          highScore: Number(parsed.highScore) || 0,
-          bestHarvest: Number(parsed.bestHarvest) || 0,
-          bestEfficiency: Number(parsed.bestEfficiency) || 0,
-          level2Unlocked: Boolean(parsed.level2Unlocked),
-          soundMuted: Boolean(parsed.soundMuted)
-        };
+        const rawV2 = localStorage.getItem(STORAGE_KEY_V2);
+        if (rawV2) {
+          const p = JSON.parse(rawV2);
+          const save = Object.assign(this._defaultSave(), p);
+          save.highestUnlockedLevel = Math.max(
+            1,
+            Math.min(FT.TOTAL_LEVELS, Number(save.highestUnlockedLevel) || 1)
+          );
+          save.completedLevels = save.completedLevels || {};
+          save.bestScorePerLevel = save.bestScorePerLevel || {};
+          save.bestStarsPerLevel = save.bestStarsPerLevel || {};
+          save.bestEfficiencyPerLevel = save.bestEfficiencyPerLevel || {};
+          save.totalStars = this._sumStars(save.bestStarsPerLevel);
+          save.soundMuted = Boolean(save.soundMuted);
+          return save;
+        }
+
+        // Migrate v1 save if present
+        const rawV1 = localStorage.getItem(STORAGE_KEY_V1);
+        if (rawV1) {
+          const v1 = JSON.parse(rawV1);
+          const save = this._defaultSave();
+          save.highScore = Number(v1.highScore) || 0;
+          save.bestHarvest = Number(v1.bestHarvest) || 0;
+          save.bestEfficiency = Number(v1.bestEfficiency) || 0;
+          save.soundMuted = Boolean(v1.soundMuted);
+          if (v1.level2Unlocked) {
+            save.highestUnlockedLevel = 2;
+            save.completedLevels['1'] = true;
+            save.bestStarsPerLevel['1'] = 2;
+            save.totalStars = 2;
+          }
+          return save;
+        }
       } catch (e) {
-        return this._defaultSave();
+        // Ignore storage errors
       }
+      return this._defaultSave();
+    }
+
+    _sumStars(starsMap) {
+      let sum = 0;
+      for (const k of Object.keys(starsMap || {})) {
+        sum += Number(starsMap[k]) || 0;
+      }
+      return sum;
     }
 
     _persistSave() {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(this.saveData));
+        this.saveData.totalStars = this._sumStars(this.saveData.bestStarsPerLevel);
+        localStorage.setItem(STORAGE_KEY_V2, JSON.stringify(this.saveData));
       } catch (e) {
-        // Ignore storage errors in restricted environments
+        // Ignore storage errors
       }
+    }
+
+    isLevelUnlocked(levelId) {
+      return levelId >= 1 && levelId <= this.saveData.highestUnlockedLevel;
+    }
+
+    isLevelCompleted(levelId) {
+      return Boolean(this.saveData.completedLevels[String(levelId)]);
+    }
+
+    getCompletedCount() {
+      let count = 0;
+      for (let i = 1; i <= FT.TOTAL_LEVELS; i++) {
+        if (this.isLevelCompleted(i)) count++;
+      }
+      return count;
     }
 
     resetProgress() {
@@ -146,6 +205,20 @@
       this._persistSave();
       if (!next) this.sound.playClick();
       return next;
+    }
+
+    toggleValve() {
+      if (this.state !== STATES.PLAYING || !this.levelConfig.hasValveControl) return false;
+      this.tankValveOpen = !this.tankValveOpen;
+      this.grid.recalculateNetwork(this.water, this.tankValveOpen);
+      this.sound.playClick();
+      this._alert(
+        this.tankValveOpen
+          ? '🚰 Tank Valve OPEN — pipe water flowing.'
+          : '🔒 Tank Valve CLOSED — saving tank water!'
+      );
+      this._emitHudSync();
+      return true;
     }
 
     setState(nextState) {
@@ -174,12 +247,13 @@
     }
 
     selectLevel(levelId) {
-      if (levelId === 2 && !this.saveData.level2Unlocked) {
+      const id = Number(levelId);
+      if (!FT.LEVELS[id] || !this.isLevelUnlocked(id)) {
         this.sound.playWarning();
         return false;
       }
       this.sound.playClick();
-      this._setupLevel(levelId);
+      this._setupLevel(id);
       this.setState(STATES.LEVEL_INTRO);
       return true;
     }
@@ -222,9 +296,13 @@
       this.cropPointsEarned = 0;
       this.penaltyPoints = 0;
       this.harvestedCount = 0;
+      this.harvestedByCrop = {};
+      for (const k of Object.keys(FT.CROPS)) this.harvestedByCrop[k] = 0;
       this.failedCrops = 0;
+      this.repairsCount = 0;
       this.timeRemaining = cfg.duration;
       this.elapsed = 0;
+      this.tankValveOpen = true;
 
       this.waterUsedByCrops = 0;
       this.waterUsedByChannels = 0;
@@ -237,15 +315,16 @@
         refill: 0
       };
 
+      this.weatherState = cfg.weatherMode === 'sunny' ? 'sunny' : 'normal';
       this.heatwaveState = 'normal';
-      this.leakCooldown = cfg.hasLeaks ? 15 : Infinity;
+      this.leakCooldown = cfg.hasLeaks ? (cfg.leakInterval ? cfg.leakInterval[0] : 18) : Infinity;
       this.lowWaterWarned = false;
 
       this.selectedTool = cfg.availableCrops[0];
       this.hoverTile = null;
       this.tutorialDismissed = false;
       this.tutorialProgress = {
-        selectedCrop: true, // Starting with Wheat selected
+        selectedCrop: true,
         plantedCrop: false,
         placedChannel: false,
         harvestedCrop: false
@@ -256,12 +335,12 @@
       this.confetti = [];
       this.lastSummary = null;
 
-      this.grid.recalculateNetwork(this.water);
+      this.grid.recalculateNetwork(this.water, this.tankValveOpen);
       this._emitHudSync();
     }
 
     _beginCountdown() {
-      this.countdownTimer = 2.6;
+      this.countdownTimer = 2.4;
       this.lastCountdownNum = 4;
       this.setState(STATES.COUNTDOWN);
     }
@@ -285,6 +364,7 @@
     getCurrentTutorialStep() {
       if (this.currentLevelId !== 1 || this.tutorialDismissed) return null;
       const steps = this.levelConfig.tutorialSteps;
+      if (!steps) return null;
       if (!this.tutorialProgress.plantedCrop) return steps[1];
       if (!this.tutorialProgress.placedChannel) return steps[2];
       if (!this.tutorialProgress.harvestedCrop) return steps[3];
@@ -322,14 +402,15 @@
 
       if (upgradeId === 'sealant') {
         const sealed = this.grid.sealAllLeaks();
-        this.grid.recalculateNetwork(this.water);
+        this.repairsCount += sealed;
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
         this._alert(sealed > 0 ? `Sealed ${sealed} leaks & reinforced pipes!` : 'Pipes reinforced against leaks!');
       } else if (upgradeId === 'refill') {
         const prevWater = this.water;
         this.water = Math.min(this.maxWater, this.water + up.waterGain);
-        this.refillWaterAdded += (this.water - prevWater);
+        this.refillWaterAdded += this.water - prevWater;
         this.lowWaterWarned = false;
-        this.grid.recalculateNetwork(this.water);
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
         this._alert(`+${Math.round(this.water - prevWater)} L Water Added!`);
       } else {
         this._alert(`${up.name} Lv.${this.upgrades[upgradeId]} active!`);
@@ -346,12 +427,12 @@
 
       const pos = cellCenterFn ? cellCenterFn(col, row) : { x: 0, y: 0 };
 
-      // 1. Mature crops are always 1-click harvestable regardless of selected tool
+      // 1. Mature crops are always 1-click harvestable
       if (tile.type === 'crop' && !tile.withered && tile.progress >= 1) {
         return this._performHarvest(col, row, pos);
       }
 
-      // 2. Repairing leaking channels works with Repair tool or Channel tool
+      // 2. Repair leaking channels with Repair or Channel tool
       if (
         tile.type === 'channel' &&
         tile.leaking &&
@@ -374,7 +455,7 @@
         }
         this.coins -= cost;
         this.grid.placeChannel(col, row);
-        this.grid.recalculateNetwork(this.water);
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
         this.tutorialProgress.placedChannel = true;
 
         const placed = this.grid.getTile(col, row);
@@ -402,7 +483,7 @@
         } else {
           this._spawnFloatingText(pos.x, pos.y - 12, 'Cleared', '#d8f3dc');
         }
-        this.grid.recalculateNetwork(this.water);
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
         this.sound.playClick();
         this._spawnParticles(pos.x, pos.y, '#a98467', 8, 'dust');
         this._emitHudSync();
@@ -431,7 +512,7 @@
         if (!this.levelConfig.availableCrops.includes(crop.id)) return false;
         if (tile.type !== 'empty') {
           if (tile.type === 'crop' && tile.withered) {
-            this._spawnFloatingText(pos.x, pos.y - 10, 'Clear with Shovel!', '#ff8fa3');
+            this._spawnFloatingText(pos.x, pos.y - 10, 'Clear with Remove!', '#ff8fa3');
           } else if (tile.type === 'crop') {
             const pct = Math.round(tile.progress * 100);
             this._spawnFloatingText(pos.x, pos.y - 10, `${cropLabel(tile.cropId)} ${pct}%`, '#fff3b0');
@@ -446,11 +527,12 @@
           return false;
         }
         this.coins -= crop.cost;
-        this.grid.plantCrop(col, row, crop.id);
-        this.grid.recalculateNetwork(this.water);
+        this.grid.plantCrop(col, row, crop.id, this.levelConfig.hasCropRotation);
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
+
         const plantedTile = this.grid.getTile(col, row);
-        if (plantedTile.connected && this.water > 0) {
-          plantedTile.hydration = 50;
+        if (this.weatherState === 'rain' || (plantedTile.connected && this.water > 0)) {
+          plantedTile.hydration = 52;
           plantedTile.waterStatus = 'yellow';
         } else {
           plantedTile.hydration = 10;
@@ -459,7 +541,14 @@
         this.tutorialProgress.plantedCrop = true;
         this.sound.playPlant();
         this._spawnParticles(pos.x, pos.y, '#7f5539', 10, 'dust');
-        this._spawnFloatingText(pos.x, pos.y - 14, `-${crop.cost}🪙`, '#ffe599');
+
+        if (plantedTile.rotationFatigue) {
+          this._spawnFloatingText(pos.x, pos.y - 14, 'Repeat crop! -40% spd', '#ff9f1c');
+        } else if (plantedTile.rotationBonus) {
+          this._spawnFloatingText(pos.x, pos.y - 14, 'Rotated! +15% pts', '#80ed99');
+        } else {
+          this._spawnFloatingText(pos.x, pos.y - 14, `-${crop.cost}🪙`, '#ffe599');
+        }
         this._emitHudSync();
         return true;
       }
@@ -472,26 +561,26 @@
       if (!harvest) return false;
 
       const crop = FT.CROPS[harvest.cropId];
-      // Up to +15% freshness bonus if crop spent >= 70% of life well-irrigated (Green)
       const optimalBonus = harvest.optimalRatio >= 0.7 ? Math.round(crop.rewardScore * 0.15) : 0;
-      const gainedScore = crop.rewardScore + optimalBonus;
+      const rotationDelta = harvest.rotationFatigue
+        ? -Math.round(crop.rewardScore * 0.25)
+        : harvest.rotationBonus
+        ? Math.round(crop.rewardScore * 0.15)
+        : 0;
+      const gainedScore = Math.max(10, crop.rewardScore + optimalBonus + rotationDelta);
       const gainedCoins = crop.rewardCoins;
 
       this.score += gainedScore;
       this.cropPointsEarned += gainedScore;
       this.coins += gainedCoins;
       this.harvestedCount += 1;
+      this.harvestedByCrop[harvest.cropId] = (this.harvestedByCrop[harvest.cropId] || 0) + 1;
       this.tutorialProgress.harvestedCrop = true;
 
-      this.grid.recalculateNetwork(this.water);
+      this.grid.recalculateNetwork(this.water, this.tankValveOpen);
       this.sound.playHarvest();
       this._spawnParticles(pos.x, pos.y, crop.color, 16, 'harvest');
-      this._spawnFloatingText(
-        pos.x,
-        pos.y - 14,
-        `+${gainedScore} pts  +${gainedCoins}🪙`,
-        '#fff3b0'
-      );
+      this._spawnFloatingText(pos.x, pos.y - 14, `+${gainedScore} pts  +${gainedCoins}🪙`, '#fff3b0');
 
       this._checkObjectiveReached();
       this._emitHudSync();
@@ -507,10 +596,12 @@
       }
       this.coins -= repairCost;
       this.grid.repairChannel(col, row);
-      this.grid.recalculateNetwork(this.water);
+      this.repairsCount += 1;
+      this.grid.recalculateNetwork(this.water, this.tankValveOpen);
       this.sound.playRepair();
       this._spawnParticles(pos.x, pos.y, '#4cc9f0', 14, 'sparkle');
       this._spawnFloatingText(pos.x, pos.y - 14, `Repaired -${repairCost}🪙`, '#90e0ef');
+      this._checkObjectiveReached();
       this._emitHudSync();
       return true;
     }
@@ -525,7 +616,7 @@
 
       if (this.state === STATES.COUNTDOWN) {
         this.countdownTimer -= clampedDt;
-        const num = Math.ceil(this.countdownTimer / 0.75);
+        const num = Math.ceil(this.countdownTimer / 0.7);
         if (num !== this.lastCountdownNum && num >= 1 && num <= 3) {
           this.lastCountdownNum = num;
           this.sound.playCountdown(false);
@@ -542,16 +633,10 @@
       this.elapsed += clampedDt;
       this.timeRemaining = Math.max(0, this.timeRemaining - clampedDt);
 
-      // Update Heatwaves (Level 2)
-      this._updateHeatwave();
-
-      // Update Irrigation Leaks (Level 2)
+      this._updateWeather();
       this._updateLeaks(clampedDt);
-
-      // Simulate Water & Crop Growth
       this._simulateFarm(clampedDt);
 
-      // Check end conditions
       if (this._checkObjectiveReached()) return;
 
       if (this.timeRemaining <= 0) {
@@ -562,34 +647,61 @@
       this._emitHudSync();
     }
 
-    _updateHeatwave() {
-      if (!this.levelConfig.hasHeatwave) {
-        this.heatwaveState = 'normal';
-        return;
-      }
-      let nextState = 'normal';
-      for (const win of this.levelConfig.heatwaveWindows) {
-        if (this.elapsed >= win.start && this.elapsed <= win.end) {
-          nextState = 'active';
-          break;
+    _updateWeather() {
+      const cfg = this.levelConfig;
+      let nextWeather = cfg.weatherMode === 'sunny' ? 'sunny' : 'normal';
+
+      if (cfg.hasHeatwave) {
+        for (const win of cfg.heatwaveWindows) {
+          if (this.elapsed >= win.start && this.elapsed <= win.end) {
+            nextWeather = 'heatwave';
+            break;
+          }
+          if (this.elapsed >= win.warnAt && this.elapsed < win.start) {
+            nextWeather = 'heatwave_warning';
+            break;
+          }
         }
-        if (this.elapsed >= win.warnAt && this.elapsed < win.start) {
-          nextState = 'warning';
-          break;
+      }
+
+      if (nextWeather === 'normal' && cfg.hasRain) {
+        for (const win of cfg.rainWindows) {
+          if (this.elapsed >= win.start && this.elapsed <= win.end) {
+            nextWeather = 'rain';
+            break;
+          }
+          if (this.elapsed >= win.warnAt && this.elapsed < win.start) {
+            nextWeather = 'rain_warning';
+            break;
+          }
         }
       }
-      if (nextState !== this.heatwaveState) {
-        this.heatwaveState = nextState;
-        if (nextState === 'warning') {
+
+      if (nextWeather !== this.weatherState) {
+        this.weatherState = nextWeather;
+        if (nextWeather === 'heatwave_warning') {
           this.sound.playWarning();
-          this._alert('☀️ HEATWAVE INCOMING in 4s! Water demand will rise +50%!');
-        } else if (nextState === 'active') {
+          this._alert('☀️ HEATWAVE INCOMING in 4s! Water demand rises +45%!');
+        } else if (nextWeather === 'heatwave') {
           this.sound.playWarning();
-          this._alert('🔥 HEATWAVE ACTIVE! Keep crops Green!');
+          this._alert('🔥 HEATWAVE ACTIVE! Keep priority crops Green!');
+        } else if (nextWeather === 'rain_warning') {
+          this.sound.playClick();
+          this._alert('🌦️ RAIN CLOUDS APPROACHING! Close Tank Valve when rain hits!');
+        } else if (nextWeather === 'rain') {
+          this.sound.playWater();
+          this._alert('🌧️ RAINFALL! Crops hydrate naturally — close Tank Valve to save water!');
         } else {
-          this._alert('🌤️ Heatwave passed — water demand normalized.');
+          this._alert('🌤️ Weather cleared.');
         }
       }
+
+      this.heatwaveState =
+        this.weatherState === 'heatwave'
+          ? 'active'
+          : this.weatherState === 'heatwave_warning'
+          ? 'warning'
+          : 'normal';
     }
 
     _updateLeaks(dt) {
@@ -600,31 +712,41 @@
         this.leakCooldown = minI + Math.random() * (maxI - minI);
         const leakedTile = this.grid.triggerRandomLeak(this.levelConfig.maxActiveLeaks);
         if (leakedTile) {
-          this.grid.recalculateNetwork(this.water);
+          this.grid.recalculateNetwork(this.water, this.tankValveOpen);
           this.sound.playWarning();
-          this._alert('🔧 Pipe Leak detected! Repair it or reroute water!');
+          this._alert('🔧 Pipe Leak detected! Repair it with the Wrench!');
         }
       }
     }
 
     _simulateFarm(dt) {
+      const cfg = this.levelConfig;
       const efficiencyMult = Math.max(0.5, 1 - this.upgrades.efficiency * 0.2);
       const fertilizerMult = 1 + this.upgrades.fertilizer * 0.25;
-      const heatMult =
-        this.heatwaveState === 'active' ? this.levelConfig.heatwaveMultiplier : 1;
 
-      const net = this.grid.recalculateNetwork(this.water);
+      const isRain = this.weatherState === 'rain';
+      const isHeat = this.weatherState === 'heatwave';
+      const isSunny = this.weatherState === 'sunny';
+      const weatherWaterMult = isHeat ? cfg.heatwaveMultiplier : isSunny ? cfg.sunnyMultiplier : 1;
 
-      // 1. Channel upkeep + leak waste
-      if (this.water > 0) {
+      const net = this.grid.recalculateNetwork(this.water, this.tankValveOpen);
+
+      // Rain gently replenishes tank slightly (+0.45 L/s)
+      if (isRain && this.water < this.maxWater) {
+        const gained = Math.min(this.maxWater - this.water, 0.45 * dt);
+        this.water += gained;
+        this.refillWaterAdded += gained;
+      }
+
+      // 1. Channel upkeep + leak waste (only when tankValveOpen and tank has water)
+      if (this.water > 0 && this.tankValveOpen) {
         const upkeep =
           net.connectedChannels *
-          this.levelConfig.channelUpkeep *
+          cfg.channelUpkeep *
           efficiencyMult *
-          heatMult *
+          weatherWaterMult *
           dt;
-        const leakLoss =
-          net.leakingChannels * (this.levelConfig.leakWasteRate || 0) * dt;
+        const leakLoss = net.leakingChannels * (cfg.leakWasteRate || 0) * dt;
 
         const actualUpkeep = Math.min(this.water, upkeep);
         this.water -= actualUpkeep;
@@ -648,18 +770,23 @@
           if (tile.type !== 'crop' || tile.withered) continue;
 
           const crop = FT.CROPS[tile.cropId];
+          const soilMod = FT.getSoilModifiers(tile.cropId, tile.soilType);
           tile.totalAge += dt;
 
-          // Mature crops hold steady without consuming growth water
           if (tile.progress >= 1) {
-            tile.waterStatus = tile.connected ? 'green' : 'yellow';
+            tile.waterStatus = isRain || tile.connected ? 'green' : 'yellow';
             continue;
           }
 
           const baseRate = crop.waterNeed / crop.growthTime;
-          const demandRate = baseRate * efficiencyMult * heatMult;
+          const cropWeatherMult = crop.droughtHardy ? 1.0 : weatherWaterMult;
+          const demandRate = baseRate * efficiencyMult * soilMod.waterMult * cropWeatherMult;
 
-          if (tile.connected && this.water > 0.001) {
+          if (isRain) {
+            // Natural rain hydrates every plot directly without draining the tank
+            tile.hydration = Math.min(100, tile.hydration + 28 * dt);
+            tile.dryTimer = 0;
+          } else if (tile.connected && this.water > 0.001) {
             const pressureFactor = tile.reducedPressure ? 0.6 : 1.0;
             const maxHydration = tile.reducedPressure ? 54 : 100;
             const draw = Math.min(this.water, demandRate * pressureFactor * dt);
@@ -677,8 +804,8 @@
             }
             tile.dryTimer = 0;
           } else {
-            const decayRate = this.heatwaveState === 'active' ? 16 : 9;
-            tile.hydration = Math.max(0, tile.hydration - decayRate * dt);
+            const baseDecay = isHeat ? 16 : isSunny ? 11 : 9;
+            tile.hydration = Math.max(0, tile.hydration - baseDecay * soilMod.dryDecayMult * dt);
             if (tile.hydration <= 0.5) {
               tile.dryTimer += dt;
               if (tile.dryTimer >= crop.witherTime) {
@@ -694,15 +821,16 @@
             }
           }
 
-          // Determine water indicator color & growth multiplier
+          const rotationSpeed = tile.rotationFatigue ? 0.6 : 1.0;
           let growthMult = 0;
-          if (tile.connected && !tile.reducedPressure && tile.hydration >= 60) {
+          if ((isRain || (tile.connected && !tile.reducedPressure)) && tile.hydration >= 60) {
             tile.waterStatus = 'green';
             tile.optimalTime += dt;
-            growthMult = 1.0 * fertilizerMult;
+            growthMult = 1.0 * fertilizerMult * soilMod.speedMult * rotationSpeed;
           } else if (tile.hydration >= 18) {
             tile.waterStatus = 'yellow';
-            growthMult = (tile.connected ? 0.5 : 0.25) * fertilizerMult;
+            growthMult =
+              (tile.connected ? 0.5 : 0.25) * fertilizerMult * soilMod.speedMult * rotationSpeed;
           } else {
             tile.waterStatus = 'red';
             growthMult = 0;
@@ -724,13 +852,13 @@
         if (!this.lowWaterWarned) {
           this.lowWaterWarned = true;
           this.sound.playWarning();
-          this._alert('🚨 WATER TANK EMPTY! Harvest ready crops or buy Water Tanker!');
+          this._alert('🚨 WATER TANK EMPTY! Harvest ripe crops or use Water Tanker!');
         }
         networkNeedsRefresh = true;
       }
 
       if (networkNeedsRefresh) {
-        this.grid.recalculateNetwork(this.water);
+        this.grid.recalculateNetwork(this.water, this.tankValveOpen);
       }
     }
 
@@ -738,15 +866,46 @@
       const totalUsed =
         this.levelConfig.startingWater + this.refillWaterAdded - this.water;
       if (totalUsed <= 0.5) return 100;
+      // Credit crop water (and rain savings on rain levels)
       const pct = Math.round((this.waterUsedByCrops / totalUsed) * 100);
       return Math.max(0, Math.min(100, pct));
     }
 
+    getObjectiveStatus() {
+      const cfg = this.levelConfig;
+      const eff = this.getWaterEfficiencyPct();
+      const scoreOk = this.score >= cfg.targetScore;
+      const harvestOk = this.harvestedCount >= cfg.targetHarvests;
+      const repairsOk = this.repairsCount >= (cfg.minRepairs || 0);
+      const effOk = eff >= (cfg.minEfficiency || 0);
+
+      let cropsOk = true;
+      const missingCrops = [];
+      if (cfg.cropTargets) {
+        for (const [cropId, need] of Object.entries(cfg.cropTargets)) {
+          const have = this.harvestedByCrop[cropId] || 0;
+          if (have < need) {
+            cropsOk = false;
+            missingCrops.push(`${FT.CROPS[cropId].name} (${have}/${need})`);
+          }
+        }
+      }
+
+      return {
+        allMet: scoreOk && harvestOk && cropsOk && repairsOk && effOk,
+        scoreOk,
+        harvestOk,
+        cropsOk,
+        repairsOk,
+        effOk,
+        eff,
+        missingCrops
+      };
+    }
+
     _checkObjectiveReached() {
-      if (
-        this.score >= this.levelConfig.targetScore &&
-        this.harvestedCount >= this.levelConfig.targetHarvests
-      ) {
+      const status = this.getObjectiveStatus();
+      if (status.allMet) {
         this._finishLevel(true, 'Objective Complete!');
         return true;
       }
@@ -754,30 +913,38 @@
     }
 
     _handleTimeExpired() {
-      const metScore = this.score >= this.levelConfig.targetScore;
-      const metHarvest = this.harvestedCount >= this.levelConfig.targetHarvests;
-
-      if (metScore && metHarvest) {
+      const status = this.getObjectiveStatus();
+      if (status.allMet) {
         this._finishLevel(true, 'Completed just in time!');
-      } else {
-        const reasons = [];
-        if (!metScore) {
-          reasons.push(`Score reached ${this.score} / ${this.levelConfig.targetScore}`);
-        }
-        if (!metHarvest) {
-          reasons.push(`Harvested ${this.harvestedCount} / ${this.levelConfig.targetHarvests} crops`);
-        }
-        if (this.water <= 1) {
-          reasons.push('Water tank ran dry — use shorter irrigation paths or higher-efficiency upgrades');
-        }
-        if (this.failedCrops > 0) {
-          reasons.push(`${this.failedCrops} crop(s) withered without water`);
-        }
-        this._finishLevel(false, reasons.join(' • '));
+        return;
       }
+
+      const cfg = this.levelConfig;
+      const reasons = [];
+      if (!status.scoreOk) reasons.push(`Score ${this.score} / ${cfg.targetScore}`);
+      if (!status.harvestOk) reasons.push(`Harvests ${this.harvestedCount} / ${cfg.targetHarvests}`);
+      if (!status.cropsOk) reasons.push(`Crop quota: ${status.missingCrops.join(', ')}`);
+      if (!status.repairsOk) reasons.push(`Repairs ${this.repairsCount} / ${cfg.minRepairs}`);
+      if (!status.effOk) reasons.push(`Water efficiency ${status.eff}% / ${cfg.minEfficiency}%`);
+      if (this.water <= 1) reasons.push('Tank water ran dry');
+      if (this.failedCrops > 0) reasons.push(`${this.failedCrops} crop(s) withered`);
+
+      this._finishLevel(false, reasons.join(' • '));
+    }
+
+    _calculateStars(won, effPct, timeLeft) {
+      if (!won) return 0;
+      const cfg = this.levelConfig;
+      const effReq2 = Math.max(58, cfg.minEfficiency || 0);
+      const effReq3 = Math.max(70, (cfg.minEfficiency || 0) + 4);
+
+      if (effPct >= effReq3 && timeLeft >= 20 && this.failedCrops === 0) return 3;
+      if (effPct >= effReq2 && (timeLeft >= 10 || this.failedCrops === 0)) return 2;
+      return 1;
     }
 
     _finishLevel(won, reasonText) {
+      const cfg = this.levelConfig;
       const efficiencyPct = this.getWaterEfficiencyPct();
       const counts = this.grid.countCrops();
       const unharvestedPenalty = !won ? counts.mature * 10 : 0;
@@ -788,41 +955,25 @@
       const waterBonus = won
         ? Math.round(this.water * 1.5 + efficiencyPct * 1.5)
         : 0;
-      const objectiveBonus = won ? this.levelConfig.objectiveBonus : 0;
+      const objectiveBonus = won ? cfg.objectiveBonus : 0;
 
       const finalScore = Math.max(
         0,
         this.cropPointsEarned + timeBonus + waterBonus + objectiveBonus - totalPenalties
       );
 
-      this.lastSummary = {
-        won,
-        levelId: this.currentLevelId,
-        levelName: this.levelConfig.name,
-        reasonText,
-        cropPoints: this.cropPointsEarned,
-        timeBonus,
-        waterBonus,
-        objectiveBonus,
-        penalties: totalPenalties,
-        witheredPenalty: this.penaltyPoints,
-        leakPenalty,
-        unharvestedPenalty,
-        finalScore,
-        harvestedCount: this.harvestedCount,
-        targetHarvests: this.levelConfig.targetHarvests,
-        targetScore: this.levelConfig.targetScore,
-        waterRemaining: Math.round(this.water),
-        efficiencyPct,
-        timeRemaining: Math.ceil(this.timeRemaining),
-        failedCrops: this.failedCrops
-      };
+      const stars = this._calculateStars(won, efficiencyPct, this.timeRemaining);
+      const key = String(this.currentLevelId);
 
-      // Persist best records
+      // Non-destructive best-record updates
       let newRecord = false;
+      const prevLevelBest = this.saveData.bestScorePerLevel[key] || 0;
+      if (won && finalScore > prevLevelBest) {
+        this.saveData.bestScorePerLevel[key] = finalScore;
+        newRecord = true;
+      }
       if (finalScore > this.saveData.highScore) {
         this.saveData.highScore = finalScore;
-        newRecord = true;
       }
       if (this.harvestedCount > this.saveData.bestHarvest) {
         this.saveData.bestHarvest = this.harvestedCount;
@@ -830,31 +981,65 @@
       if (won && efficiencyPct > this.saveData.bestEfficiency) {
         this.saveData.bestEfficiency = efficiencyPct;
       }
-      this.lastSummary.newRecord = newRecord;
+      if (won) {
+        this.saveData.completedLevels[key] = true;
+        this.saveData.bestStarsPerLevel[key] = Math.max(
+          this.saveData.bestStarsPerLevel[key] || 0,
+          stars
+        );
+        this.saveData.bestEfficiencyPerLevel[key] = Math.max(
+          this.saveData.bestEfficiencyPerLevel[key] || 0,
+          efficiencyPct
+        );
+        if (this.currentLevelId < FT.TOTAL_LEVELS) {
+          this.saveData.highestUnlockedLevel = Math.max(
+            this.saveData.highestUnlockedLevel,
+            this.currentLevelId + 1
+          );
+        }
+      }
+
+      this._persistSave();
+
+      this.lastSummary = {
+        won,
+        levelId: this.currentLevelId,
+        levelName: cfg.name,
+        difficulty: cfg.difficulty,
+        reasonText,
+        stars,
+        newRecord,
+        cropPoints: this.cropPointsEarned,
+        timeBonus,
+        waterBonus,
+        objectiveBonus,
+        penalties: totalPenalties,
+        finalScore,
+        harvestedCount: this.harvestedCount,
+        targetHarvests: cfg.targetHarvests,
+        targetScore: cfg.targetScore,
+        waterRemaining: Math.round(this.water),
+        coinsRemaining: this.coins,
+        efficiencyPct,
+        timeRemaining: Math.ceil(this.timeRemaining),
+        failedCrops: this.failedCrops,
+        repairsCount: this.repairsCount,
+        levelsCompleted: this.getCompletedCount(),
+        totalStars: this.saveData.totalStars
+      };
 
       if (won) {
         this.sound.playLevelComplete();
         this._spawnVictoryConfetti();
-        if (this.currentLevelId === 1) {
-          const firstUnlock = !this.saveData.level2Unlocked;
-          this.saveData.level2Unlocked = true;
-          this.lastSummary.firstUnlock = firstUnlock;
-          this._persistSave();
-          this.setState(STATES.LEVEL_COMPLETE);
-        } else {
-          this._persistSave();
+        if (this.currentLevelId === FT.TOTAL_LEVELS) {
           this.setState(STATES.VICTORY);
+        } else {
+          this.setState(STATES.LEVEL_COMPLETE);
         }
       } else {
-        this._persistSave();
         this.sound.playFail();
         this.setState(STATES.GAME_OVER);
       }
-    }
-
-    showLevel2UnlockedBanner() {
-      this.sound.playUpgrade();
-      this.setState(STATES.LEVEL_2_UNLOCKED);
     }
 
     _spawnParticles(x, y, color, count, kind) {

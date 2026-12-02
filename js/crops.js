@@ -1,5 +1,5 @@
 /**
- * crops.js — Crop definitions, growth stages, water requirements, and level configs.
+ * crops.js — Crop definitions (6 varieties), soil types, growth stages, and upgrades.
  */
 (function (FT) {
   'use strict';
@@ -10,15 +10,16 @@
       name: 'Wheat',
       emoji: '🌾',
       cost: 10,
-      waterNeed: 12,        // Total liters needed over growth duration
-      growthTime: 8,        // Seconds to reach 100% under optimal irrigation
+      waterNeed: 12,
+      growthTime: 8,
       rewardScore: 35,
       rewardCoins: 22,
-      witherTime: 16,       // Seconds at 0% hydration before withering
+      witherTime: 16,
       color: '#f4c542',
       accent: '#d49b1a',
       badge: 'Low Water • Fast',
-      description: 'Quick-growing grain that sips water gently. Ideal for tight budgets and fast returns.'
+      preferredSoils: ['normal', 'loam'],
+      description: 'Quick-growing grain that sips water gently. Thrives in normal and rich loam soil.'
     },
     carrot: {
       id: 'carrot',
@@ -32,8 +33,25 @@
       witherTime: 15,
       color: '#ff7b29',
       accent: '#3ea344',
-      badge: 'Balanced • Reliable',
-      description: 'Crisp root vegetable with balanced water usage, steady growth, and solid harvest value.'
+      badge: 'Balanced • Sandy Lover',
+      preferredSoils: ['sandy', 'loam'],
+      description: 'Crisp root crop with steady returns. Grows fastest in sandy and rich loam soil.'
+    },
+    tomato: {
+      id: 'tomato',
+      name: 'Tomato',
+      emoji: '🍅',
+      cost: 24,
+      waterNeed: 28,
+      growthTime: 14,
+      rewardScore: 95,
+      rewardCoins: 50,
+      witherTime: 14,
+      color: '#ef233c',
+      accent: '#2b9348',
+      badge: 'Juicy • Loam Lover',
+      preferredSoils: ['loam'],
+      description: 'Vibrant vine crop with crisp mid-game value. Loves fertile loam soil.'
     },
     corn: {
       id: 'corn',
@@ -48,7 +66,25 @@
       color: '#ffd93d',
       accent: '#4d9e38',
       badge: 'High Yield • Thirsty',
+      preferredSoils: ['loam', 'normal'],
       description: 'Tall golden stalks demanding steady irrigation. Pays off handsomely when kept green.'
+    },
+    sunflower: {
+      id: 'sunflower',
+      name: 'Sunflower',
+      emoji: '🌻',
+      cost: 34,
+      waterNeed: 26,
+      growthTime: 15,
+      rewardScore: 145,
+      rewardCoins: 72,
+      witherTime: 18,
+      color: '#ffb703',
+      accent: '#386641',
+      badge: 'Sun Hardy • Efficient',
+      preferredSoils: ['sandy', 'dry'],
+      droughtHardy: true,
+      description: 'Sun-resilient crop that thrives in sandy or dry plots and resists heatwaves.'
     },
     pumpkin: {
       id: 'pumpkin',
@@ -63,13 +99,54 @@
       color: '#f26419',
       accent: '#2f7a32',
       badge: 'Premium • Heavy Water',
+      preferredSoils: ['loam'],
       description: 'Prize autumn giant. Needs generous water and time, delivering massive arcade points.'
     }
   };
 
-  /**
-   * Growth stages derived from normalized progress (0..1).
-   */
+  const SOIL_TYPES = {
+    normal: {
+      id: 'normal',
+      name: 'Plowed Soil',
+      color: '#8d5b3c',
+      cropBg: '#73482c',
+      speedMult: 1.0,
+      waterMult: 1.0,
+      dryDecayMult: 1.0,
+      note: 'Balanced soil (100% speed & water).'
+    },
+    dry: {
+      id: 'dry',
+      name: 'Dry Cracked Soil',
+      color: '#b0895a',
+      cropBg: '#967145',
+      speedMult: 0.75,
+      waterMult: 1.15,
+      dryDecayMult: 1.25,
+      note: 'Parched soil: slower growth (-25%) & dries faster. Sunflowers resist penalty!'
+    },
+    loam: {
+      id: 'loam',
+      name: 'Fertile Loam',
+      color: '#5b3a24',
+      cropBg: '#4a2e1b',
+      speedMult: 1.25,
+      waterMult: 0.9,
+      dryDecayMult: 0.85,
+      note: 'Rich dark soil: +25% growth speed & -10% water demand.'
+    },
+    sandy: {
+      id: 'sandy',
+      name: 'Sandy Soil',
+      color: '#cfa968',
+      cropBg: '#b8904f',
+      speedMult: 0.85,
+      waterMult: 1.15,
+      dryDecayMult: 1.15,
+      note: 'Warm sandy soil: Carrots & Sunflowers get +30% speed; heavy crops grow slower.'
+    }
+  };
+
   const GROWTH_STAGES = [
     { id: 'seed', label: 'Seed', min: 0 },
     { id: 'sprout', label: 'Sprout', min: 0.25 },
@@ -89,95 +166,28 @@
     return crop ? crop.waterNeed / crop.growthTime : 0;
   }
 
-  /**
-   * Level definitions for Level 1 (Green Valley) and Level 2 (Drought Survival).
-   */
-  const LEVELS = {
-    1: {
-      id: 1,
-      name: 'GREEN VALLEY',
-      subtitle: 'Beginner Farm',
-      cols: 6,
-      rows: 5,
-      source: { col: 0, row: 2 },
-      rocks: [],
-      duration: 120,
-      startingWater: 280,
-      maxWater: 280,
-      startingCoins: 110,
-      channelCost: 5,
-      channelRefund: 5,
-      channelUpkeep: 0.08,
-      availableCrops: ['wheat', 'carrot', 'corn'],
-      targetScore: 600,
-      targetHarvests: 8,
-      objectiveBonus: 150,
-      hasLeaks: false,
-      hasHeatwave: false,
-      hasUpgrades: false,
-      heatwaveWindows: [],
-      tutorialSteps: [
-        {
-          id: 'select_crop',
-          title: '1. Select a Crop',
-          text: 'Click Wheat, Carrot, or Corn in the Crop Panel below to inspect and pick your seed.'
-        },
-        {
-          id: 'plant_crop',
-          title: '2. Plant on Soil',
-          text: 'Click an empty grass plot near the Water Tank (or anywhere on the grid) to plant.'
-        },
-        {
-          id: 'place_channel',
-          title: '3. Route Irrigation',
-          text: 'Select the Irrigation Channel tool and connect tiles from the Water Tank to touch your crops.'
-        },
-        {
-          id: 'harvest_crop',
-          title: '4. Grow & Harvest',
-          text: 'Watch crops turn Green and mature! Click any glowing ripe crop to harvest points & coins.'
-        }
-      ],
-      briefing: 'Learn the ropes in Green Valley! Plant crops, connect irrigation channels from the Water Tank, keep plots Green, and hit 600 pts + 8 harvests before time runs out.'
-    },
-    2: {
-      id: 2,
-      name: 'DROUGHT SURVIVAL',
-      subtitle: 'Drought Challenge',
-      cols: 7,
-      rows: 5,
-      source: { col: 0, row: 2 },
-      rocks: [
-        { col: 2, row: 1 },
-        { col: 3, row: 3 },
-        { col: 5, row: 1 }
-      ],
-      duration: 120,
-      startingWater: 215,
-      maxWater: 260,
-      startingCoins: 125,
-      channelCost: 6,
-      channelRefund: 4,
-      repairCost: 8,
-      channelUpkeep: 0.09,
-      availableCrops: ['wheat', 'carrot', 'corn', 'pumpkin'],
-      targetScore: 850,
-      targetHarvests: 10,
-      objectiveBonus: 250,
-      hasLeaks: true,
-      leakInterval: [18, 24],
-      leakWasteRate: 1.2,
-      maxActiveLeaks: 2,
-      hasHeatwave: true,
-      heatwaveWindows: [
-        { warnAt: 26, start: 30, end: 50 },
-        { warnAt: 72, start: 76, end: 96 }
-      ],
-      heatwaveMultiplier: 1.45,
-      hasUpgrades: true,
-      briefing: 'Water is scarce! Route channels around boulders, watch for pipe leaks, survive two intense Heatwaves, and spend coins wisely on upgrades to reach 850 pts & 10 harvests.'
+  function getSoilModifiers(cropId, soilId) {
+    const crop = CROPS[cropId];
+    const soil = SOIL_TYPES[soilId] || SOIL_TYPES.normal;
+    let speedMult = soil.speedMult;
+    let waterMult = soil.waterMult;
+    let dryDecayMult = soil.dryDecayMult;
+
+    if (crop) {
+      if (soil.id === 'dry' && crop.droughtHardy) {
+        speedMult = 1.05;
+        waterMult = 0.95;
+        dryDecayMult = 0.85;
+      } else if (soil.id === 'sandy' && crop.preferredSoils.includes('sandy')) {
+        speedMult = 1.3;
+        waterMult = 0.95;
+      } else if (soil.id === 'loam' && crop.preferredSoils.includes('loam')) {
+        speedMult = 1.32;
+        waterMult = 0.88;
+      }
     }
-  };
+    return { speedMult, waterMult, dryDecayMult };
+  }
 
   const UPGRADES = {
     efficiency: {
@@ -220,9 +230,10 @@
   };
 
   FT.CROPS = CROPS;
+  FT.SOIL_TYPES = SOIL_TYPES;
   FT.GROWTH_STAGES = GROWTH_STAGES;
   FT.getGrowthStage = getGrowthStage;
   FT.getWaterRate = getWaterRate;
-  FT.LEVELS = LEVELS;
+  FT.getSoilModifiers = getSoilModifiers;
   FT.UPGRADES = UPGRADES;
 })(window.FT = window.FT || {});

@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>FARM TACTICIAN — 2D Strategy &amp; Irrigation Arcade</title>
+  <title>FARM TACTICIAN — 20-Level Strategy &amp; Irrigation Arcade</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌾</text></svg>" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -14,9 +15,10 @@
     <!-- Active Gameplay HUD -->
     <header id="hud-top" class="hud-top hidden" aria-label="Game HUD">
       <div class="hud-brand">
-        <span id="hud-level-badge" class="level-badge">LVL 1 • GREEN VALLEY</span>
+        <span id="hud-level-badge" class="level-badge">LVL 1 • FIRST HARVEST</span>
+        <span id="hud-weather-badge" class="weather-badge hidden">☀️ Sunny</span>
         <div id="hud-objective-pill" class="objective-pill">
-          <span id="hud-obj-text">Goal: 0/600 pts • 0/8 crops</span>
+          <span id="hud-obj-text">Goal: 0/175 pts • 0/5 crops</span>
           <div class="mini-progress"><div id="hud-obj-bar" class="mini-progress-fill"></div></div>
         </div>
       </div>
@@ -26,7 +28,7 @@
           <span class="metric-icon">💧</span>
           <div class="metric-body">
             <span class="metric-label">Water</span>
-            <span id="hud-water-text" class="metric-value">280 / 280 L</span>
+            <span id="hud-water-text" class="metric-value">210 / 210 L</span>
             <div class="water-meter"><div id="hud-water-bar" class="water-meter-fill"></div></div>
           </div>
         </div>
@@ -35,7 +37,7 @@
           <span class="metric-icon">🪙</span>
           <div class="metric-body">
             <span class="metric-label">Coins</span>
-            <span id="hud-coins-text" class="metric-value">110</span>
+            <span id="hud-coins-text" class="metric-value">85</span>
           </div>
         </div>
 
@@ -59,7 +61,7 @@
           <span class="metric-icon">⏱️</span>
           <div class="metric-body">
             <span class="metric-label">Time</span>
-            <span id="hud-timer-text" class="metric-value">02:00</span>
+            <span id="hud-timer-text" class="metric-value">01:40</span>
           </div>
         </div>
       </div>
@@ -68,7 +70,7 @@
         <button id="btn-hud-sound" class="icon-btn" type="button" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
         <button id="btn-hud-pause" class="icon-btn" type="button" title="Pause Game" aria-label="Pause Game">⏸️</button>
         <button id="btn-hud-restart" class="icon-btn" type="button" title="Restart Level" aria-label="Restart Level">🔄</button>
-        <button id="btn-hud-home" class="icon-btn" type="button" title="Main Menu" aria-label="Main Menu">🏠</button>
+        <button id="btn-hud-home" class="icon-btn" type="button" title="World Map" aria-label="World Map">🗺️</button>
       </div>
     </header>
 
@@ -97,7 +99,7 @@
       </section>
 
       <section id="upgrades-section" class="dock-section dock-upgrades hidden">
-        <div class="dock-heading">Drought Upgrades</div>
+        <div class="dock-heading">Farm Upgrades</div>
         <div id="upgrade-buttons" class="tool-row"></div>
       </section>
 
@@ -110,7 +112,7 @@
     <!-- Countdown Overlay -->
     <div id="overlay-countdown" class="overlay overlay-clear hidden">
       <div class="countdown-box">
-        <div id="countdown-level-label" class="countdown-sub">LEVEL 1 • GREEN VALLEY</div>
+        <div id="countdown-level-label" class="countdown-sub">LEVEL 1 • FIRST HARVEST</div>
         <div id="countdown-value" class="countdown-num">3</div>
       </div>
     </div>
@@ -118,29 +120,33 @@
     <!-- Main Menu Overlay -->
     <div id="overlay-menu" class="overlay">
       <div class="modal-card menu-card">
-        <div class="arcade-ribbon">ARCADE STRATEGY EDITION</div>
+        <div class="arcade-ribbon">20-LEVEL ARCADE STRATEGY EDITION</div>
         <h1 class="game-title">FARM TACTICIAN</h1>
         <p class="game-tagline">
           Choose your crops, plan your irrigation, manage your water wisely, and harvest before time runs out.
         </p>
 
-        <div class="record-strip">
+        <div class="record-strip record-strip-4">
           <div class="record-item">
             <span class="record-label">Best Score</span>
             <span id="menu-best-score" class="record-val">0</span>
           </div>
           <div class="record-item">
-            <span class="record-label">Best Harvest</span>
-            <span id="menu-best-harvest" class="record-val">0</span>
+            <span class="record-label">Levels</span>
+            <span id="menu-levels-cleared" class="record-val">0/20</span>
           </div>
           <div class="record-item">
-            <span class="record-label">Best Water Eff.</span>
+            <span class="record-label">Stars</span>
+            <span id="menu-total-stars" class="record-val">0/60 ★</span>
+          </div>
+          <div class="record-item">
+            <span class="record-label">Best Eff.</span>
             <span id="menu-best-eff" class="record-val">0%</span>
           </div>
         </div>
 
         <div class="menu-buttons">
-          <button id="btn-play" class="btn btn-primary btn-lg" type="button">▶ PLAY GAME</button>
+          <button id="btn-play" class="btn btn-primary btn-lg" type="button">🗺️ WORLD MAP (20 LEVELS)</button>
           <button id="btn-how-to-play" class="btn btn-secondary" type="button">📖 HOW TO PLAY</button>
           <div class="menu-subrow">
             <button id="btn-menu-sound" class="btn btn-outline" type="button">🔊 Sound: ON</button>
@@ -160,28 +166,28 @@
 
         <div class="guide-grid">
           <div class="guide-box">
-            <h3>1. Core Loop</h3>
+            <h3>1. Core Mechanics</h3>
             <ul>
-              <li><strong>Pick a Crop:</strong> Inspect water needs, growth time, and points before planting.</li>
-              <li><strong>Plant on Soil:</strong> Click any empty grass plot to plant seeds using Coins.</li>
-              <li><strong>Build Irrigation:</strong> Place Channels from the <strong>Water Tank</strong> so water touches your crops (North/South/East/West).</li>
-              <li><strong>Harvest Ripe Crops:</strong> Click any glowing mature crop to collect Score &amp; Coins!</li>
+              <li><strong>5 Worlds, 20 Levels:</strong> Complete each level's objectives to unlock the next stage and earn <strong>1–3 Stars</strong>.</li>
+              <li><strong>Irrigation Channels:</strong> Water flows orthogonally (Up/Down/Left/Right) from Water Sources through Channels.</li>
+              <li><strong>Soil &amp; Rotation:</strong> Match crops to <em>Fertile Loam</em>, <em>Sandy</em>, or <em>Dry</em> soil, and rotate crops in World 4 &amp; 5!</li>
+              <li><strong>Weather &amp; Leaks:</strong> Close the <em>Tank Valve</em> during rain, repair pipe leaks with the <em>Wrench</em>, and guard against Heatwaves.</li>
             </ul>
           </div>
 
           <div class="guide-box">
             <h3>2. Irrigation Color Guide</h3>
             <ul class="legend-list">
-              <li><span class="dot dot-blue"></span> <strong>Blue Channel:</strong> Connected to Water Tank &amp; flowing.</li>
-              <li><span class="dot dot-green"></span> <strong>Green Plot:</strong> Sufficiently irrigated (100% growth speed).</li>
+              <li><span class="dot dot-blue"></span> <strong>Blue Channel:</strong> Connected to Water Source &amp; flowing.</li>
+              <li><span class="dot dot-green"></span> <strong>Green Plot:</strong> Optimal water (100% speed + 15% harvest bonus).</li>
               <li><span class="dot dot-yellow"></span> <strong>Yellow Plot:</strong> Needs more water / leak pressure drop (slow growth).</li>
-              <li><span class="dot dot-red"></span> <strong>Red Plot / Pipe:</strong> Disconnected or tank empty (growth paused!).</li>
+              <li><span class="dot dot-red"></span> <strong>Red Plot / Pipe:</strong> Disconnected or dry (growth paused; withers if dry too long).</li>
             </ul>
           </div>
         </div>
 
         <div class="guide-box">
-          <h3>3. Crop Guide</h3>
+          <h3>3. Crop Guide (6 Varieties)</h3>
           <div class="table-wrap">
             <table class="crop-table">
               <thead>
@@ -192,13 +198,16 @@
                   <th>Growth</th>
                   <th>Score</th>
                   <th>Coins</th>
+                  <th>Specialty</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td>🌾 Wheat</td><td>10🪙</td><td>12 L</td><td>8s</td><td>35 pts</td><td>+22🪙</td></tr>
-                <tr><td>🥕 Carrot</td><td>18🪙</td><td>22 L</td><td>12s</td><td>70 pts</td><td>+38🪙</td></tr>
-                <tr><td>🌽 Corn</td><td>30🪙</td><td>36 L</td><td>16s</td><td>125 pts</td><td>+65🪙</td></tr>
-                <tr><td>🎃 Pumpkin (Lvl 2)</td><td>45🪙</td><td>50 L</td><td>22s</td><td>220 pts</td><td>+105🪙</td></tr>
+                <tr><td>🌾 Wheat</td><td>10🪙</td><td>12 L</td><td>8s</td><td>35</td><td>+22🪙</td><td>Fast &amp; low water</td></tr>
+                <tr><td>🥕 Carrot</td><td>18🪙</td><td>22 L</td><td>12s</td><td>70</td><td>+38🪙</td><td>Sandy soil lover</td></tr>
+                <tr><td>🍅 Tomato</td><td>24🪙</td><td>28 L</td><td>14s</td><td>95</td><td>+50🪙</td><td>Fertile loam lover</td></tr>
+                <tr><td>🌽 Corn</td><td>30🪙</td><td>36 L</td><td>16s</td><td>125</td><td>+65🪙</td><td>High yield stalk</td></tr>
+                <tr><td>🌻 Sunflower</td><td>34🪙</td><td>26 L</td><td>15s</td><td>145</td><td>+72🪙</td><td>Drought &amp; heat hardy</td></tr>
+                <tr><td>🎃 Pumpkin</td><td>45🪙</td><td>50 L</td><td>22s</td><td>220</td><td>+105🪙</td><td>Maximum points</td></tr>
               </tbody>
             </table>
           </div>
@@ -210,38 +219,34 @@
       </div>
     </div>
 
-    <!-- Level Select Overlay -->
+    <!-- 20-Level World Map Selection Overlay -->
     <div id="overlay-levels" class="overlay hidden">
-      <div class="modal-card wide-card">
-        <h2>Select Farm Stage</h2>
-        <div class="level-cards">
-          <article class="level-card" data-level="1">
-            <div class="level-tag">LEVEL 1 • BEGINNER</div>
-            <h3>🌿 Green Valley</h3>
-            <p>Learn planting, channel routing, water balance, and harvesting on a sunny valley farm.</p>
-            <ul class="level-specs">
-              <li>💧 280 L Water • 🪙 110 Coins</li>
-              <li>🌾 Crops: Wheat, Carrot, Corn</li>
-              <li>🎯 Goal: 600 pts &amp; 8 harvests in 120s</li>
-            </ul>
-            <button id="btn-select-lvl1" class="btn btn-primary" type="button">Select Level 1</button>
-          </article>
-
-          <article id="card-lvl2" class="level-card" data-level="2">
-            <div id="lvl2-tag" class="level-tag tag-drought">LEVEL 2 • CHALLENGE</div>
-            <h3>☀️ Drought Survival</h3>
-            <p>Tighter water, rocky obstacles, pipe leaks, intense Heatwaves, and tactical Upgrades.</p>
-            <ul class="level-specs">
-              <li>💧 215 L Water • 🪙 125 Coins</li>
-              <li>🎃 Unlocks Pumpkin + 4 Upgrades</li>
-              <li>🎯 Goal: 850 pts &amp; 10 harvests in 120s</li>
-            </ul>
-            <button id="btn-select-lvl2" class="btn btn-primary" type="button">Select Level 2</button>
-          </article>
+      <div class="modal-card map-card">
+        <div class="map-header">
+          <div>
+            <h2>🌍 Farming World Map</h2>
+            <p id="map-next-callout" class="map-sub">Next Challenge: Level 1 — First Harvest</p>
+          </div>
+          <div class="map-stats">
+            <span id="map-progress-text" class="map-pill">Completed: 0 / 20 (0%)</span>
+            <span id="map-stars-text" class="map-pill map-pill-gold">★ 0 / 60</span>
+          </div>
         </div>
 
+        <div class="map-progress-track">
+          <div id="map-progress-bar" class="map-progress-fill"></div>
+        </div>
+
+        <div class="map-legend">
+          <span class="legend-chip chip-done">🟢 Completed</span>
+          <span class="legend-chip chip-next">🟡 Current Unlocked</span>
+          <span class="legend-chip chip-locked">⚪ Locked</span>
+        </div>
+
+        <div id="world-map-container" class="world-map-container"></div>
+
         <div class="modal-footer">
-          <button id="btn-levels-back" class="btn btn-outline" type="button">Back</button>
+          <button id="btn-levels-back" class="btn btn-outline" type="button">🏠 Back to Main Menu</button>
         </div>
       </div>
     </div>
@@ -249,12 +254,12 @@
     <!-- Level Intro Overlay -->
     <div id="overlay-intro" class="overlay hidden">
       <div class="modal-card">
-        <div id="intro-badge" class="level-tag">LEVEL 1</div>
-        <h2 id="intro-title">GREEN VALLEY</h2>
+        <div id="intro-badge" class="level-tag">LEVEL 1 • VERY EASY</div>
+        <h2 id="intro-title">First Harvest</h2>
         <p id="intro-desc" class="lead-text"></p>
         <div id="intro-objectives" class="intro-box"></div>
         <div class="modal-footer">
-          <button id="btn-intro-back" class="btn btn-outline" type="button">Back</button>
+          <button id="btn-intro-back" class="btn btn-outline" type="button">Back to Map</button>
           <button id="btn-intro-start" class="btn btn-primary btn-lg" type="button">🚜 START LEVEL</button>
         </div>
       </div>
@@ -269,16 +274,32 @@
           <button id="btn-pause-resume" class="btn btn-primary" type="button">▶ Resume</button>
           <button id="btn-pause-restart" class="btn btn-secondary" type="button">🔄 Restart Level</button>
           <button id="btn-pause-sound" class="btn btn-outline" type="button">🔊 Sound: ON</button>
+          <button id="btn-pause-map" class="btn btn-outline" type="button">🗺️ World Map</button>
           <button id="btn-pause-home" class="btn btn-outline" type="button">🏠 Main Menu</button>
         </div>
       </div>
     </div>
 
-    <!-- Summary Overlay (Level Complete / Level 2 Unlocked / Game Over / Victory) -->
+    <!-- Reset Progress Confirmation Overlay -->
+    <div id="overlay-confirm-reset" class="overlay hidden">
+      <div class="modal-card compact-card">
+        <h2>Reset All Progress?</h2>
+        <p class="lead-text">
+          This will clear all 20 unlocked levels, stars, and high scores from this browser. This action cannot be undone.
+        </p>
+        <div class="modal-footer">
+          <button id="btn-reset-cancel" class="btn btn-outline" type="button">Cancel</button>
+          <button id="btn-reset-confirm" class="btn btn-danger-solid" type="button">Yes, Reset Progress</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Summary Overlay (Level Complete / Game Over / Final Victory) -->
     <div id="overlay-summary" class="overlay hidden">
       <div class="modal-card summary-card">
         <div id="summary-badge" class="arcade-ribbon">LEVEL COMPLETE</div>
-        <h2 id="summary-title">Green Valley Cleared!</h2>
+        <h2 id="summary-title">Level Cleared!</h2>
+        <div id="summary-stars" class="summary-stars hidden"></div>
         <p id="summary-subtitle" class="lead-text"></p>
 
         <div id="summary-breakdown" class="breakdown-box"></div>
@@ -289,6 +310,7 @@
   </div>
 
   <script defer src="js/crops.js"></script>
+  <script defer src="js/levels.js"></script>
   <script defer src="js/audio.js"></script>
   <script defer src="js/irrigation.js"></script>
   <script defer src="js/farm.js"></script>
